@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Search, Filter, RefreshCw, Layers, Sliders, MapPin, Eye, Info } from 'lucide-react';
 import InteractiveMap from './InteractiveMap';
-import { INCIDENTS, DISTRICTS, INCIDENT_TYPES, RISK_LEVELS } from '../mockData';
+import { DISTRICTS, INCIDENT_TYPES, RISK_LEVELS } from '../mockData';
 
-export default function CrimeMapView() {
+export default function CrimeMapView({ incidentsList = [] }) {
   // Filters State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState('');
@@ -28,7 +28,7 @@ export default function CrimeMapView() {
   };
 
   // Filter incidents list based on inputs
-  const filteredIncidents = INCIDENTS.filter(incident => {
+  const filteredIncidents = incidentsList.filter(incident => {
     // Search query matches title or description
     if (searchQuery && !incident.title.toLowerCase().includes(searchQuery.toLowerCase()) && 
         !incident.description.toLowerCase().includes(searchQuery.toLowerCase())) {
@@ -253,7 +253,7 @@ export default function CrimeMapView() {
             gap: '0.5rem'
           }}>
             <Info size={14} color="var(--accent)" />
-            <span>Found <strong>{filteredIncidents.length}</strong> matching records out of {INCIDENTS.length} events.</span>
+            <span>Found <strong>{filteredIncidents.length}</strong> matching records out of {incidentsList.length} events.</span>
           </div>
         </div>
 

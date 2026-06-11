@@ -5,12 +5,12 @@ import { AI_KNOWLEDGE_BASE } from '../mockData';
 
 const COLORS = ['#EF4444', '#FACC15', '#06B6D4', '#3B82F6', '#8B5CF6', '#22C55E'];
 
-export default function AIAssistantView() {
+export default function AIAssistantView({ incidentsList = [] }) {
   const [messages, setMessages] = useState([
     {
       id: 1,
       sender: 'assistant',
-      text: "Greetings. I am the Crime RAG Intelligence assistant. I have mapped **14,284 local events** alongside current municipal lighting and patrol metrics.\n\nAsk me about regional trends, hotspots, or relative safety ratings.",
+      text: `Greetings. I am the Crime RAG Intelligence assistant. I have mapped **${14284 + incidentsList.length - 12} local events** alongside current municipal lighting and patrol metrics.\n\nAsk me about regional trends, hotspots, or relative safety ratings.`,
       time: 'Just now'
     }
   ]);
@@ -46,37 +46,68 @@ export default function AIAssistantView() {
     setTimeout(() => {
       setRagStatus('Reranking Crime Indices...');
       
-      setTimeout(() => {
-        // Find best match in our knowledge base
-        const matchedKB = AI_KNOWLEDGE_BASE.find(kb => 
-          queryText.toLowerCase().includes(kb.query.toLowerCase()) ||
-          kb.query.toLowerCase().includes(queryText.toLowerCase())
-        );
+      fetch('http://localhost:5000/api/assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: queryText })
+      })
+        .then(res => res.json())
+        .then(data => {
+          const replyMessage = {
+            id: Date.now() + 1,
+            sender: 'assistant',
+            text: data.text,
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            hasChart: data.hasChart,
+            chartType: data.chartType,
+            chartData: data.chartData
+          };
+          setMessages(prev => [...prev, replyMessage]);
+          setIsTyping(false);
+          setRagStatus('System Idle');
+        })
+        .catch(err => {
+          console.error("AI assistant API fetch error, using local fallback:", err);
+          
+          const matchingIncidents = incidentsList.filter(incident => {
+            const q = queryText.toLowerCase();
+            return incident.title.toLowerCase().includes(q) ||
+                   incident.description.toLowerCase().includes(q) ||
+                   incident.district.toLowerCase().includes(q) ||
+                   incident.type.toLowerCase().includes(q);
+          });
 
-        let replyMessage = {
-          id: Date.now() + 1,
-          sender: 'assistant',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
+          const matchedKB = AI_KNOWLEDGE_BASE.find(kb => 
+            queryText.toLowerCase().includes(kb.query.toLowerCase()) ||
+            kb.query.toLowerCase().includes(queryText.toLowerCase())
+          );
 
-        if (matchedKB) {
-          replyMessage.text = matchedKB.reply;
-          if (matchedKB.hasChart) {
-            replyMessage.hasChart = true;
-            replyMessage.chartType = matchedKB.chartType;
-            replyMessage.chartData = matchedKB.chartData;
+          let replyMessage = {
+            id: Date.now() + 1,
+            sender: 'assistant',
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          };
+
+          if (matchingIncidents.length > 0 && queryText.length > 2) {
+            const incidentDetails = matchingIncidents.slice(0, 3).map((inc, idx) => 
+              `**${idx + 1}. [${inc.risk} Risk] ${inc.title}**\n   *Type*: ${inc.type} | *District*: ${inc.district}\n   *Details*: ${inc.description}`
+            ).join('\n\n');
+            replyMessage.text = `[Offline Mode] I found **${matchingIncidents.length} matching events**:\n\n${incidentDetails}`;
+          } else if (matchedKB) {
+            replyMessage.text = matchedKB.reply;
+            if (matchedKB.hasChart) {
+              replyMessage.hasChart = true;
+              replyMessage.chartType = matchedKB.chartType;
+              replyMessage.chartData = matchedKB.chartData;
+            }
+          } else {
+            replyMessage.text = `I've analyzed your query in offline mode: "${queryText}". No exact matches.`;
           }
-        } else {
-          // Fallback response parsing keywords
-          replyMessage.text = `I've analyzed your query: *" ${queryText} "*. I did not find an exact keyword index in our current local vectors. However, based on proximity search near your cursor, here is what I can suggest:
-* Use the **Suggested Questions** buttons on the dashboard to trigger structured intelligence payloads.
-* Search for specific locations like Noida, Mayur Vihar, or Cyber City in the query input to retrieve localized parameters.`;
-        }
 
-        setMessages(prev => [...prev, replyMessage]);
-        setIsTyping(false);
-        setRagStatus('System Idle');
-      }, 700);
+          setMessages(prev => [...prev, replyMessage]);
+          setIsTyping(false);
+          setRagStatus('System Idle');
+        });
     }, 600);
   };
 

@@ -27,6 +27,32 @@ export default function InteractiveMap({
   
   const mapRef = useRef(null);
 
+  const dynamicDistricts = Object.keys(DISTRICTS).reduce((acc, name) => {
+    let score = DISTRICTS[name].safetyScore;
+    const newIncidentsInDistrict = incidents.filter(i => i.district === name && i.id > 12);
+    newIncidentsInDistrict.forEach(incident => {
+      if (incident.risk === 'High') score -= 15;
+      else if (incident.risk === 'Medium') score -= 8;
+      else score -= 3;
+    });
+    score = Math.max(5, Math.min(99, score));
+    let risk = 'Safe';
+    if (score < 40) risk = 'High';
+    else if (score < 70) risk = 'Medium';
+    
+    acc[name] = { ...DISTRICTS[name], safetyScore: score, risk };
+    return acc;
+  }, {});
+
+  const dynamicHeatmapPoints = [
+    ...HEATMAP_POINTS,
+    ...incidents.filter(i => i.id > 12).map(i => ({
+      lat: i.lat,
+      lng: i.lng,
+      weight: i.risk === 'High' ? 0.9 : i.risk === 'Medium' ? 0.6 : 0.2
+    }))
+  ];
+
   // Resize listener
   useEffect(() => {
     if (mapRef.current) {
@@ -84,7 +110,7 @@ export default function InteractiveMap({
   // Background Road Networks to make it look like a real map
   const renderRoads = () => {
     // Define main route intersections connecting our districts
-    const nodes = Object.entries(DISTRICTS).map(([name, val]) => ({
+    const nodes = Object.entries(dynamicDistricts).map(([name, val]) => ({
       name,
       ...project(val.lat, val.lng)
     }));
@@ -217,7 +243,7 @@ export default function InteractiveMap({
         })}
 
         {/* 2. Heatmap Layer */}
-        {showHeatmap && HEATMAP_POINTS.map((point, index) => {
+        {showHeatmap && dynamicHeatmapPoints.map((point, index) => {
           const { x, y } = project(point.lat, point.lng);
           let gradId = 'heat-medium';
           if (point.weight >= 0.75) gradId = 'heat-high';
@@ -288,7 +314,7 @@ export default function InteractiveMap({
         )}
 
         {/* 4. Base District Anchor Nodes */}
-        {Object.entries(DISTRICTS).map(([name, data]) => {
+        {Object.entries(dynamicDistricts).map(([name, data]) => {
           const { x, y } = project(data.lat, data.lng);
           const isHovered = hoveredNode === name;
           return (

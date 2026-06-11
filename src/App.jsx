@@ -18,7 +18,19 @@ export default function App() {
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   
   // Keep list of incidents in app state so newly reported ones show up on map and charts
-  const [incidentsList, setIncidentsList] = useState(INCIDENTS);
+  const [incidentsList, setIncidentsList] = useState([]);
+
+  // Fetch incidents on mount from Express API
+  useEffect(() => {
+    fetch('http://localhost:5000/api/incidents')
+      .then(res => res.json())
+      .then(data => setIncidentsList(data))
+      .catch(err => {
+        console.error("Failed fetching incidents from backend, using fallback seed data:", err);
+        setIncidentsList(INCIDENTS);
+      });
+  }, []);
+
   
   // Incident Form state
   const [newTitle, setNewTitle] = useState('');
@@ -57,7 +69,6 @@ export default function App() {
     const targetCoords = districtCoords[newDistrict] || { lat: 28.5355, lng: 77.3910 };
 
     const newIncident = {
-      id: incidentsList.length + 1,
       title: newTitle,
       type: newType,
       risk: newRisk,
@@ -69,33 +80,51 @@ export default function App() {
       description: newDesc || 'No additional details provided by investigator.'
     };
 
-    setIncidentsList(prev => [newIncident, ...prev]);
-    setIsReportModalOpen(false);
-    
-    // Reset Form
-    setNewTitle('');
-    setNewDesc('');
-    setNewType('Theft');
-    setNewRisk('Medium');
-    setNewDistrict('Noida Sector 62');
-
-    // Notify
-    alert(`Success: Incident logged. You can view the new pin on the map and see the stats updated on the Dashboard.`);
+    fetch('http://localhost:5000/api/incidents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newIncident)
+    })
+      .then(res => res.json())
+      .then(savedIncident => {
+        setIncidentsList(prev => [savedIncident, ...prev]);
+        setIsReportModalOpen(false);
+        // Reset Form
+        setNewTitle('');
+        setNewDesc('');
+        setNewType('Theft');
+        setNewRisk('Medium');
+        setNewDistrict('Noida Sector 62');
+        alert(`Success: Incident logged on backend. You can view the new pin on the map and see the stats updated on the Dashboard.`);
+      })
+      .catch(err => {
+        console.error("Failed saving incident to backend:", err);
+        // Fail-safe fallback local save
+        const fallbackId = incidentsList.length > 0 ? Math.max(...incidentsList.map(i => i.id)) + 1 : 1;
+        const localIncident = { id: fallbackId, ...newIncident };
+        setIncidentsList(prev => [localIncident, ...prev]);
+        setIsReportModalOpen(false);
+        setNewTitle('');
+        setNewDesc('');
+        setNewType('Theft');
+        setNewRisk('Medium');
+        setNewDistrict('Noida Sector 62');
+        alert(`Warning: Saved locally in-memory. The backend server appears offline.`);
+      });
   };
 
-  // Render sub views based on active routing
   const renderActiveView = () => {
     switch (page) {
       case 'dashboard':
-        return <DashboardView setPage={setPage} />;
+        return <DashboardView setPage={setPage} incidentsList={incidentsList} />;
       case 'map':
-        return <CrimeMapView />;
+        return <CrimeMapView incidentsList={incidentsList} />;
       case 'assistant':
-        return <AIAssistantView />;
+        return <AIAssistantView incidentsList={incidentsList} />;
       case 'route-finder':
-        return <RouteFinderView />;
+        return <RouteFinderView incidentsList={incidentsList} />;
       default:
-        return <DashboardView setPage={setPage} />;
+        return <DashboardView setPage={setPage} incidentsList={incidentsList} />;
     }
   };
 

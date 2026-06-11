@@ -1,16 +1,53 @@
 import React from 'react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, PieChart, Pie, Cell } from 'recharts';
 import { Shield, AlertTriangle, ShieldCheck, MapPin, Eye, Bell, TrendingUp, Calendar, ChevronRight } from 'lucide-react';
-import { INCIDENTS, DISTRICTS, RECENT_ALERTS, RISK_LEVELS } from '../mockData';
+import { DISTRICTS, RECENT_ALERTS, RISK_LEVELS } from '../mockData';
 
 // Custom colors matching styling specs
 const COLORS = ['#EF4444', '#FACC15', '#06B6D4', '#3B82F6', '#8B5CF6', '#22C55E'];
 
-export default function DashboardView({ setPage }) {
+export default function DashboardView({ setPage, incidentsList = [] }) {
+  // Compute dynamic safety scores for districts based on active incidents
+  const dynamicDistricts = Object.keys(DISTRICTS).reduce((acc, name) => {
+    let score = DISTRICTS[name].safetyScore;
+    
+    // Deduct safety index points for active user-logged incidents (id > 12)
+    const newIncidentsInDistrict = incidentsList.filter(i => i.district === name && i.id > 12);
+    newIncidentsInDistrict.forEach(incident => {
+      if (incident.risk === 'High') score -= 15;
+      else if (incident.risk === 'Medium') score -= 8;
+      else score -= 3;
+    });
+    
+    // Cap score between 5% and 99%
+    score = Math.max(5, Math.min(99, score));
+    
+    // Determine risk category dynamically based on safety score
+    let risk = RISK_LEVELS.SAFE;
+    if (score < 40) risk = RISK_LEVELS.HIGH;
+    else if (score < 70) risk = RISK_LEVELS.MEDIUM;
+    
+    acc[name] = { ...DISTRICTS[name], safetyScore: score, risk };
+    return acc;
+  }, {});
+
   // Compute some dashboard statistics
-  const totalIncidents = INCIDENTS.length;
-  const highRiskCount = Object.values(DISTRICTS).filter(d => d.risk === RISK_LEVELS.HIGH).length;
-  const activeAlerts = RECENT_ALERTS.length;
+  const totalIncidents = incidentsList.length;
+  const highRiskCount = Object.values(dynamicDistricts).filter(d => d.risk === RISK_LEVELS.HIGH).length;
+
+  // Generate alerts dynamically from new incidents
+  const dynamicAlerts = [
+    ...incidentsList.filter(i => i.id > 12).map(i => ({
+      id: `alert-new-${i.id}`,
+      title: `New ${i.risk} Alert - ${i.district}`,
+      message: `${i.type}: ${i.description}`,
+      type: i.risk === 'High' ? 'Warning' : i.risk === 'Medium' ? 'Caution' : 'Info',
+      time: 'Just now',
+      level: i.risk
+    })),
+    ...RECENT_ALERTS
+  ];
+  const activeAlerts = dynamicAlerts.length;
   
   // Weekly Trend Chart Data
   const trendData = [
@@ -24,7 +61,7 @@ export default function DashboardView({ setPage }) {
   ];
 
   // Category distribution data calculation
-  const categoryCounts = INCIDENTS.reduce((acc, curr) => {
+  const categoryCounts = incidentsList.reduce((acc, curr) => {
     acc[curr.type] = (acc[curr.type] || 0) + 1;
     return acc;
   }, {});
@@ -35,7 +72,7 @@ export default function DashboardView({ setPage }) {
   }));
 
   // Rankings of districts by safety index (ascending safety = higher risk)
-  const sortedDistricts = Object.entries(DISTRICTS)
+  const sortedDistricts = Object.entries(dynamicDistricts)
     .map(([name, data]) => ({ name, ...data }))
     .sort((a, b) => a.safetyScore - b.safetyScore); // lowest safety score first
 
@@ -260,7 +297,7 @@ export default function DashboardView({ setPage }) {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', flex: 1, overflowY: 'auto', maxHeight: '280px' }}>
-            {RECENT_ALERTS.map((alert) => {
+            {dynamicAlerts.map((alert) => {
               let alertBadgeColor = 'rgba(6, 182, 212, 0.15)';
               let alertTextColor = 'var(--accent)';
               

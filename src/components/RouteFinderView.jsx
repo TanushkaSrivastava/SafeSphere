@@ -1,14 +1,25 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Navigation, AlertTriangle, ShieldCheck, MapPin, Info, ArrowRight, EyeOff, ShieldAlert } from 'lucide-react';
 import InteractiveMap from './InteractiveMap';
 import { ROUTE_MOCKS, DISTRICTS } from '../mockData';
 
-export default function RouteFinderView() {
+export default function RouteFinderView({ incidentsList = [] }) {
   const [source, setSource] = useState('Noida Sector 62');
   const [destination, setDestination] = useState('Connaught Place');
   
   // Available routes calculated
   const [routes, setRoutes] = useState([]);
+  const [routeMocks, setRouteMocks] = useState({});
+
+  useEffect(() => {
+    fetch('http://localhost:5000/api/routes')
+      .then(res => res.json())
+      .then(data => setRouteMocks(data))
+      .catch(err => {
+        console.error("Failed fetching route mocks from backend, using static fallback:", err);
+        setRouteMocks(ROUTE_MOCKS);
+      });
+  }, []);
   const [selectedRoute, setSelectedRoute] = useState(null);
   const [searchTriggered, setSearchTriggered] = useState(false);
   const [routeError, setRouteError] = useState(false);
@@ -19,13 +30,69 @@ export default function RouteFinderView() {
     setSearchTriggered(true);
 
     const queryKey = `${source} -> ${destination}`;
-    const matchedRoutes = ROUTE_MOCKS[queryKey];
+    const rawRoutes = routeMocks[queryKey];
 
-    if (matchedRoutes) {
-      setRoutes(matchedRoutes);
-      // Select the safe route by default
-      const safe = matchedRoutes.find(r => r.id === 'route-safe') || matchedRoutes[0];
-      setSelectedRoute(safe);
+    if (rawRoutes) {
+      // Calculate dynamic risk/safety scores for each route
+      const computedRoutes = rawRoutes.map(route => {
+        let riskScore = route.riskScore;
+        let safetyScore = route.safetyScore;
+        let incidentCount = 0;
+
+        // Check proximity of all incidents in the current list to the route points
+        incidentsList.forEach(incident => {
+          // Check if the incident is within ~1.2km (0.012 lat/lng degrees) of any point on the route
+          const isNearRoute = route.points.some(p => {
+            const dLat = Math.abs(p.lat - incident.lat);
+            const dLng = Math.abs(p.lng - incident.lng);
+            return dLat < 0.012 && dLng < 0.012;
+          });
+
+          if (isNearRoute) {
+            incidentCount++;
+            if (incident.risk === 'High') {
+              riskScore += 18;
+              safetyScore -= 18;
+            } else if (incident.risk === 'Medium') {
+              riskScore += 10;
+              safetyScore -= 10;
+            } else {
+              riskScore += 4;
+              safetyScore -= 4;
+            }
+          }
+        });
+
+        // Cap scores
+        riskScore = Math.min(99, Math.max(1, riskScore));
+        safetyScore = Math.max(1, Math.min(99, safetyScore));
+
+        // Adjust color dynamically based on updated safety Score
+        let color = '#22C55E'; // Green
+        if (safetyScore < 45) {
+          color = '#EF4444'; // Red
+        } else if (safetyScore < 75) {
+          color = '#FACC15'; // Yellow
+        }
+
+        let desc = route.description;
+        if (incidentCount > 0) {
+          desc = `⚠️ Warning: ${incidentCount} active safety incident${incidentCount > 1 ? 's' : ''} detected near this corridor. ${route.description}`;
+        }
+
+        return {
+          ...route,
+          riskScore,
+          safetyScore,
+          color,
+          description: desc
+        };
+      });
+
+      setRoutes(computedRoutes);
+      // Select the safest route by default
+      const sortedBySafety = [...computedRoutes].sort((a, b) => b.safetyScore - a.safetyScore);
+      setSelectedRoute(sortedBySafety[0]);
     } else {
       setRoutes([]);
       setSelectedRoute(null);
